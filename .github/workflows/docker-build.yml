@@ -1,4 +1,3 @@
-```yaml
 name: CloudNative DevOps CI
 
 on:
@@ -36,4 +35,3 @@ jobs:
           tags: |
             ${{ secrets.DOCKER_USERNAME }}/cloudnative-devops-platform:latest
             ${{ secrets.DOCKER_USERNAME }}/cloudnative-devops-platform:${{ github.sha }}
-```
