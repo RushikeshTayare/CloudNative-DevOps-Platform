@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudnative-app
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: cloudnative-app
+  template:
+    metadata:
+      labels:
+        app: cloudnative-app
+    spec:
+      containers:
+        - name: cloudnative-app
+          image: rushikeshtayare/cloudnative-devops-platform:latest
+          ports:
+            - containerPort: 5000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 15
+            periodSeconds: 20
