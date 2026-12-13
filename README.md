@@ -36,10 +36,19 @@ Kubernetes Cluster
    |
    +--> Prometheus --> Grafana Dashboard
            
-AWS EC2 Infrastructure
-   ^
-   |
 Terraform
+   |
+   v
+AWS EC2 (Ubuntu 24.04, t3.medium)
+   |
+   v
+Single-node K3s cluster
+   |
+   +--> Traefik / CoreDNS / metrics-server
+   |
+   +--> Kubernetes application workload
+   |
+   +--> Prometheus --> Grafana
 ```
 
 ## Technology Stack
@@ -53,14 +62,17 @@ Terraform
 | Web server | Gunicorn |
 | Containerization | Docker |
 | Container registry | Docker Hub |
-| Orchestration | Kubernetes |
+| Orchestration | K3s (single-node Kubernetes) |
+| Cluster components | Traefik, CoreDNS, metrics-server, local-path provisioner |
 | Traffic routing | Traefik Ingress |
 | CI/CD | GitHub Actions |
 | Monitoring | Prometheus, Grafana |
 
 ## Key Features
 
-- **Infrastructure provisioning:** Terraform provisions an AWS EC2 instance and configures its security group.
+- **Infrastructure provisioning:** Terraform provisions an Ubuntu 24.04 EC2 instance in the AWS default VPC, with a 20 GB gp3 root volume and a dedicated security group.
+- **Kubernetes environment:** A single-node K3s cluster runs on the EC2 instance. The node is registered as the control-plane node and provides the Kubernetes environment for the workloads.
+- **Cluster services:** K3s includes Traefik for ingress, CoreDNS for service discovery, metrics-server, and the local-path storage provisioner.
 - **Containerized application:** Flask application is packaged into a Docker image using Python 3.12.
 - **Automated image pipeline:** GitHub Actions builds the Docker image and pushes the `latest` and commit-SHA tags to Docker Hub on pushes to `main`.
 - **Kubernetes deployment:** The application runs with two replicas.
@@ -146,7 +158,9 @@ Do not store credentials directly in workflow files or commit them to the reposi
 
 Prerequisites: AWS CLI configured with appropriate permissions, Terraform installed, and an existing EC2 key pair named `cloudnative-key` in the selected AWS region.
 
-The Terraform configuration defaults to `us-east-1` and instance type `t3.medium`. Set your public IP address for restricted SSH access.
+The Terraform configuration uses the AWS region `us-east-1`, the default VPC, the latest matching Ubuntu 24.04 LTS AMI, and an EC2 `t3.medium` instance with a 20 GB gp3 root disk. It attaches the existing key pair `cloudnative-key`.
+
+The security group restricts SSH (TCP/22) to the IP supplied through `my_ip`, allows HTTP (TCP/80) and HTTPS (TCP/443) from the internet, and allows outbound traffic. Terraform manages the EC2 instance and security group. K3s is installed and configured on the EC2 host separately; Terraform does not create an EKS cluster.
 
 ```bash
 cd terraform
@@ -162,9 +176,26 @@ Replace `YOUR_PUBLIC_IP` with your public IPv4 address without the `/32` suffix.
 
 The GitHub Actions workflow handles image building and pushing when code is pushed to `main`. Ensure the required Docker Hub secrets are configured and the image name in the Kubernetes deployment matches the published image.
 
-### 3. Deploy to Kubernetes
+### 3. Kubernetes on EC2 with K3s
 
-Make sure your `kubectl` context points to the target Kubernetes cluster and that the cluster can pull the image from Docker Hub.
+The project uses a single-node K3s cluster installed on the Ubuntu EC2 instance, not Amazon EKS. The K3s node runs the control-plane role and the application pods.
+
+K3s stores its admin kubeconfig at:
+
+```text
+/etc/rancher/k3s/k3s.yaml
+```
+
+Run Kubernetes commands on the EC2 host with appropriate permissions to access this kubeconfig. Confirm the node is ready before deploying:
+
+```bash
+sudo k3s kubectl get nodes -o wide
+sudo k3s kubectl get pods -A
+```
+
+### 4. Deploy the Application
+
+Make sure the Kubernetes cluster can pull the image from Docker Hub.
 
 ```bash
 kubectl apply -f kubernetes/deployment.yaml
@@ -178,10 +209,10 @@ Verify the deployment:
 kubectl get deployments
 kubectl get pods
 kubectl get services
-kubectl get ingress
+sudo k3s kubectl get ingress
 ```
 
-### 4. Verify the Application
+### 5. Verify the Application
 
 ```bash
 kubectl get pods -l app=cloudnative-app
@@ -192,7 +223,7 @@ Use the configured ingress address to open the application and check the `/healt
 
 ## Monitoring with Prometheus and Grafana
 
-Prometheus collects metrics from the configured monitoring targets, and Grafana presents them as dashboards. The dashboard screenshots below show the monitoring work completed for this project.
+Prometheus is used to collect metrics from the configured Kubernetes and application targets. Grafana is used to query and visualize those metrics in a monitoring dashboard. The monitoring stack and dashboard were configured as part of the project.
 
 ### Dashboard Overview
 
@@ -203,7 +234,8 @@ The configured dashboard includes visualizations for:
 - Kubernetes Pod CPU Usage
 - Kubernetes Pod Memory Usage
 - Kubernetes Pod Restart Count
-- Application metrics available from the configured scrape targets
+- Application metrics exposed by the Flask application's configured metrics endpoint
+- Node Exporter metrics scraped from the Kubernetes node (port 9100)
 
 ### Dashboard Screenshots
 
@@ -215,29 +247,58 @@ The configured dashboard includes visualizations for:
 
 ![Grafana monitoring dashboard additional panels](screenshots/graph-2.png)
 
+## Terraform Resources and Outputs
+
+The Terraform configuration in `terraform/` defines:
+
+| Resource / Setting | Configuration |
+|---|---|
+| AWS region | `us-east-1` |
+| VPC | Default VPC |
+| AMI | Latest matching Ubuntu 24.04 LTS |
+| EC2 instance | `t3.medium` |
+| Root volume | 20 GB gp3 |
+| SSH | TCP/22 restricted to `my_ip/32` |
+| Web access | TCP/80 and TCP/443 from `0.0.0.0/0` |
+| Egress | All outbound traffic |
+| EC2 key pair | `cloudnative-key` |
+
+Terraform outputs the EC2 instance ID, public IPv4 address, and public DNS name.
+
 ## Useful Kubernetes Commands
 
 ```bash
+# Run these on the EC2 host using the K3s kubeconfig
+sudo k3s kubectl get nodes -o wide
+
 # View pods
-kubectl get pods -o wide
+sudo k3s kubectl get pods -A -o wide
 
 # View deployments and services
-kubectl get deployments,services
+sudo k3s kubectl get deployments,services
 
 # View ingress
 kubectl get ingress
 
 # Check application logs
-kubectl logs deployment/cloudnative-app
+sudo k3s kubectl logs deployment/cloudnative-app
 
 # Check pod details
-kubectl describe pods -l app=cloudnative-app
+sudo k3s kubectl describe pods -l app=cloudnative-app
 
 # Check application health from a running pod
-kubectl exec deployment/cloudnative-app -- python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5000/health').read().decode())"
+sudo k3s kubectl exec deployment/cloudnative-app -- python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5000/health').read().decode())"
 ```
 
 ## Cleanup
+
+Remove the Kubernetes application resources from the cluster before destroying the EC2 host:
+
+```bash
+sudo k3s kubectl delete -f kubernetes/ingress.yaml
+sudo k3s kubectl delete -f kubernetes/service.yaml
+sudo k3s kubectl delete -f kubernetes/deployment.yaml
+```
 
 To remove the AWS resources managed by this Terraform configuration:
 
