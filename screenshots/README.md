@@ -44,8 +44,3 @@ Screenshots from the CloudNative DevOps Platform deployment and monitoring setup
 
 ### Prometheus Targets
 ![Prometheus scrape targets](prometheus-targets.png)
-
-### Additional Dashboard Views
-![Project monitoring graph 1](project-10-graph-1.png)
-
-![Project monitoring graph 2](project-10-graph-2.png)
