@@ -166,6 +166,18 @@ Configure these repository secrets under **Settings → Secrets and variables �
 
 Do not store credentials directly in workflow files or commit them to the repository.
 
+## Issues I Faced and How I Resolved Them
+
+While building the project, I had to troubleshoot the GitHub Actions to Docker Hub image pipeline. These fixes are reflected in the workflow and project history.
+
+| Issue | Cause | Resolution |
+|---|---|---|
+| GitHub Actions could not parse the workflow | Markdown code fences (```yaml and ```) had been copied into the workflow file, but GitHub Actions expects plain YAML. | Removed the fences and kept the workflow as valid YAML with the correct indentation. |
+| Docker Hub login or image push failed | The workflow used inconsistent secret names. The login step and image tags must use the same Docker Hub username, and the password value must be a valid Docker Hub credential. | Standardized the workflow on `DOCKER_USERNAME` and `DOCKER_PASSWORD`, configured those repository secrets, and used the username consistently in the image tags. A Docker Hub access token can be stored as `DOCKER_PASSWORD`. |
+| The workflow still failed after the YAML and login fixes | The required Docker Hub secrets had not yet been available to the run. A run started before the secrets were configured could not authenticate. | Added a credential check that reports missing values without printing them, configured the secrets in **Settings → Secrets and variables → Actions**, then triggered a new run. The successful pipeline is shown in the [GitHub Actions screenshot](screenshots/github-actions-success.png). |
+
+To troubleshoot a future run, open **Actions**, select the failed run, and inspect the first failing step. Check the workflow syntax for YAML errors, confirm both secret names match the workflow, and rerun after updating repository secrets. Never print or commit the secret values.
+
 ## Deployment
 
 ### 1. Provision AWS Infrastructure
