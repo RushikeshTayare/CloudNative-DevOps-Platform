@@ -247,6 +247,8 @@ The configured dashboard includes visualizations for:
 
 ![Grafana monitoring dashboard additional panels](screenshots/graph-2.png)
 
+For more deployment evidence, see the [full screenshot gallery](screenshots/README.md).
+
 ## Terraform Resources and Outputs
 
 The Terraform configuration in `terraform/` defines:
