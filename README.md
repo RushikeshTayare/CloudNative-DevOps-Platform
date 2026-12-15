@@ -8,48 +8,52 @@ This project brings together infrastructure provisioning, containerization, CI/C
 
 ### Architecture
 
-```text
-Developer
-   |
-   | Push code to GitHub
-   v
-GitHub Repository
-   |
-   v
-GitHub Actions
-   | Build Docker image
-   | Push image to Docker Hub
-   v
-Docker Hub
-   |
-   | Kubernetes pulls image
-   v
-Kubernetes Cluster
-   |
-   +--> Deployment (2 application replicas)
-   |
-   +--> ClusterIP Service
-   |
-   +--> Traefik Ingress
-   |
-   +--> Flask Application (:5000)
-   |
-   +--> Prometheus --> Grafana Dashboard
-           
-Terraform
-   |
-   v
-AWS EC2 (Ubuntu 24.04, t3.medium)
-   |
-   v
-Single-node K3s cluster
-   |
-   +--> Traefik / CoreDNS / metrics-server
-   |
-   +--> Kubernetes application workload
-   |
-   +--> Prometheus --> Grafana
+```mermaid
+flowchart TB
+    developer[Developer] -->|Push to main| github[GitHub repository]
+    github --> actions[GitHub Actions]
+    actions -->|Build and publish image| dockerhub[Docker Hub]
+
+    terraform[Terraform] -->|Provision EC2 and security group| ec2
+
+    subgraph AWS[AWS us-east-1]
+        ec2[Ubuntu 24.04 EC2 instance]
+        subgraph K3S[Single-node K3s cluster]
+            traefik[Traefik Ingress]
+            ingress[Ingress resource]
+            service[ClusterIP Service]
+            deployment[Deployment · 2 replicas]
+            app1[Flask app · Pod 1]
+            app2[Flask app · Pod 2]
+            prometheus[Prometheus]
+            grafana[Grafana]
+            targets[Configured node and cluster metrics targets]
+
+            traefik --> ingress --> service --> deployment
+            deployment --> app1
+            deployment --> app2
+            targets --> prometheus --> grafana
+        end
+        ec2 --> K3S
+    end
+
+    dockerhub -->|Image pulled by K3s| deployment
+    internet[HTTP traffic] --> traefik
+    developer -->|Apply Kubernetes manifests| ingress
 ```
+
+## Project Goals and Deliverables
+
+This project demonstrates a complete path from cloud infrastructure to a running, observable application:
+
+- Provision an Ubuntu EC2 host and its network access rules with Terraform.
+- Run a single-node K3s Kubernetes cluster on that host.
+- Package a Python Flask application in Docker and publish versioned images to Docker Hub through GitHub Actions.
+- Deploy the application with two replicas, health probes, a ClusterIP Service, and Traefik Ingress.
+- Configure Prometheus and Grafana to observe the node and Kubernetes workload metrics.
+- Document the deployment and its results with screenshots in the [screenshot gallery](screenshots/README.md).
+
+K3s setup and applying the Kubernetes manifests are performed on the EC2 host separately from Terraform. Terraform provisions the host and security group; it does not create an EKS cluster.
 
 ## Technology Stack
 
@@ -117,8 +121,18 @@ CloudNative-DevOps-Platform/
 │   ├── service.yaml
 │   └── ingress.yaml
 ├── screenshots/
+│   ├── aws-instance.png
+│   ├── EKS-deployment.png
+│   ├── EKS-pod-memory-usage.png
+│   ├── EKS-pod-usage.png
+│   ├── EKS-running-pod.png
+│   ├── github-actions-success.png
 │   ├── graph-1.png
 │   ├── graph-2.png
+│   ├── kubernetes_view_global.png
+│   ├── kubernetes-pod-restart.png
+│   ├── prometheus-targets.png
+│   ├── terraform-state.png
 │   └── README.md
 ├── terraform/
 │   ├── main.tf
@@ -227,14 +241,14 @@ Prometheus is used to collect metrics from the configured Kubernetes and applica
 
 ### Dashboard Overview
 
-The configured dashboard includes visualizations for:
+The configured dashboard and monitoring screenshots show the available views for:
 
 - Kubernetes Node CPU Usage
 - Kubernetes Node Memory Usage
 - Kubernetes Pod CPU Usage
 - Kubernetes Pod Memory Usage
 - Kubernetes Pod Restart Count
-- Application metrics exposed by the Flask application's configured metrics endpoint
+- Prometheus scrape targets and the configured node and Kubernetes workload metrics
 - Node Exporter metrics scraped from the Kubernetes node (port 9100)
 
 ### Dashboard Screenshots
